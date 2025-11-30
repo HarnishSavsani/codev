@@ -1,0 +1,4 @@
+adk
+requests
+pathspec
+sentence-transformers
