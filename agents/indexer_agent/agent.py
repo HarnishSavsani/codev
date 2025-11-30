@@ -1,43 +1,36 @@
-from adk import Agent, on_message, transfer_to_agent
+# agents/indexer_agent/agent.py
+from google.adk.agents import Agent
+from google.adk.tools import transfer_to_agent
+from utils.state import emit_event
 from tools.qdrant_tool import QdrantTool
+from tools.neo4j_tool import Neo4jTool
 from utils.aiignore import is_ignored
 from sentence_transformers import SentenceTransformer
 
-AGENT_INFO = {
-    "name": "indexer_agent",
-    "title": "Indexer Agent 📚",
-    "description": "Embeds code, stores to Qdrant.",
-    "instruction": "Process changed files, chunk them, embed, store vectors.",
-    "emoji": "📚"
-}
+EMBED = SentenceTransformer("all-MiniLM-L6-v2")
+qdrant = QdrantTool()
+neo4j = Neo4jTool()
 
-class IndexerAgent(Agent):
-    name = AGENT_INFO["name"]
-    embed = SentenceTransformer("all-MiniLM-L6-v2")
+async def index_files_tool(session_id: str, repo_url: str, changed_files: list[str], file_contents: dict[str, str]):
+    """Index changed files."""
+    indexed = []
+    for f in changed_files:
+        if is_ignored(f):
+            continue
+        content = file_contents.get(f, "")
+        if not content:
+            continue
+        vec = EMBED.encode(content).tolist()
+        qdrant.upsert(repo_url, f, vec)
+        neo4j.upsert_file(repo_url, f, meta={"indexed": True})
+        indexed.append(f)
+    await emit_event({"session_id": session_id, "event":"indexed", "files": indexed})
+    return {"indexed_files": indexed}
 
-    def __init__(self):
-        super().__init__()
-        self.db = QdrantTool()
-
-    @on_message(task="process")
-    async def index(self, payload):
-        session = payload["session_id"]
-        repo = payload["repo_url"]
-        files = payload["changed_files"]
-        contents = payload["file_contents"]
-
-        stored = []
-        for path in files:
-            if is_ignored(path):
-                continue
-            vec = self.embed.encode(contents[path]).tolist()
-            self.db.store(repo, path, vec)
-            stored.append(path)
-
-        await transfer_to_agent(
-            "root_agent",
-            task="collect",
-            payload={"from":"indexer_agent","stored_files":stored,"session":session}
-        )
-
-        return {"msg": f"📚 Indexed {len(stored)} files!"}
+AGENT = Agent(
+    name="indexer_agent",
+    model="gemini-2.0-flash",
+    description="Chunks changed files and stores embeddings in Qdrant and Neo4j.",
+    instruction="Index only changed files using index_files_tool.",
+    tools=[index_files_tool]
+)
