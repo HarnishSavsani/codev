@@ -6,7 +6,8 @@ class GeminiLLM:
         if not self.api_key:
             raise ValueError("GOOGLE_API_KEY missing")
 
-        self.url = f"https://generativelanguage.googleapis.com/v1/models/gemini-pro:generateContent?key={self.api_key}"
+        self.model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash-exp")
+        self.url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
 
     def ask(self, prompt):
         body = {"contents": [{"parts":[{"text": prompt}]}]}

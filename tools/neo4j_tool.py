@@ -5,6 +5,9 @@ class Neo4jTool:
         self.uri = os.getenv("NEO4J_URI")
         self.username = os.getenv("NEO4J_USERNAME")
         self.password = os.getenv("NEO4J_PASSWORD")
+        self.database = os.getenv("NEO4J_DATABASE", "neo4j")
+        self.instance_id = os.getenv("NEO4J_INSTANCE_ID")
+        self.instance_name = os.getenv("NEO4J_INSTANCE_NAME")
 
     def store_relationship(self, file_a, file_b, relation):
         # Stub implementation
