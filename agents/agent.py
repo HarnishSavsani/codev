@@ -25,6 +25,7 @@ root_agent = root_mod.AGENT
 root_agent.sub_agents = [
     gitlab_mod.AGENT,
     pipeline_mod.pipeline_agent,
+    index_mod.AGENT,
     semantic_mod.AGENT,
     evaluator_mod.AGENT,
     admin_mod.AGENT,

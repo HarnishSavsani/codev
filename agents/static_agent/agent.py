@@ -15,7 +15,7 @@ async def static_check_tool(session_id: str, changed_files: list[str], file_cont
 
 AGENT = Agent(
     name="static_agent",
-    model="gemini-1.5-flash",
+    model="gemini-2.0-flash",
     description="Run static linters and return diagnostics.",
     instruction="Run static checks using static_check_tool.",
     tools=[static_check_tool]

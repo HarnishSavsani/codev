@@ -55,7 +55,7 @@ async def parse_mr_url_tool(mr_url: str) -> dict[str, Any]:
 
 AGENT = Agent(
     name="gitlab_agent",
-    model="gemini-1.5-flash",
+    model="gemini-2.0-flash",
     description="🦊 GitLab integration agent - handles MR URL processing, data fetching, and repository operations",
     instruction="""
     Hey! I'm your GitLab assistant! 🦊

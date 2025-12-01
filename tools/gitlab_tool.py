@@ -16,8 +16,12 @@ class GitLabTool:
         self.gitlab_token = os.getenv("GITLAB_TOKEN")
         
         if not self.gitlab_token:
-            logger.warning("No GITLAB_TOKEN found. GitLab operations will be limited.")
-            self.client = None
+            logger.warning("No GITLAB_TOKEN found. Attempting anonymous access (public repos only).")
+            try:
+                self.client = gitlab.Gitlab(self.gitlab_url)
+            except Exception as e:
+                logger.error(f"Failed to initialize anonymous GitLab client: {e}")
+                self.client = None
         else:
             try:
                 self.client = gitlab.Gitlab(self.gitlab_url, private_token=self.gitlab_token)
@@ -27,6 +31,25 @@ class GitLabTool:
                 logger.error(f"Failed to connect to GitLab: {e}")
                 self.client = None
     
+    def parse_repo_url(self, url: str) -> Optional[str]:
+        """
+        Parse GitLab repository URL to extract project path.
+        
+        Examples:
+        - https://gitlab.com/group/project
+        - https://gitlab.com/group/subgroup/project
+        
+        Returns: "group/project"
+        """
+        if not url:
+            return None
+            
+        # Remove protocol and domain
+        parts = url.split("gitlab.com/")
+        if len(parts) > 1:
+            return parts[1].strip("/")
+        return None
+
     def parse_mr_url(self, url: str) -> Optional[Dict[str, Any]]:
         """
         Parse GitLab MR URL to extract project and MR information.
@@ -50,7 +73,7 @@ class GitLabTool:
         match = re.match(pattern, url)
         
         if not match:
-            logger.error(f"❌ Invalid GitLab MR URL format: {url}")
+            # Don't log error here, let caller handle it if it's not an MR URL
             return None
         
         host, project_path, mr_iid = match.groups()
@@ -194,3 +217,40 @@ class GitLabTool:
             "file_contents": file_contents,
             "file_diffs": diff_data["file_diffs"]
         }
+
+    def list_repo_files(self, project_path: str, ref: str = None) -> List[str]:
+        """List all files in the repository recursively."""
+        if not self.client:
+            logger.error("GitLab client not initialized")
+            return []
+        
+        try:
+            project = self.client.projects.get(project_path)
+            if not ref:
+                ref = project.default_branch
+                
+            # recursive=True gets all files in the tree
+            items = project.repository_tree(ref=ref, recursive=True, all=True)
+            # Filter only blobs (files), ignore directories (trees)
+            files = [item['path'] for item in items if item['type'] == 'blob']
+            return files
+        except Exception as e:
+            logger.error(f"Failed to list repo files: {e}")
+            return []
+
+    def get_file_content(self, project_path: str, file_path: str, ref: str = None) -> str:
+        """Fetch content of a single file."""
+        if not self.client:
+            logger.error("GitLab client not initialized")
+            return ""
+        
+        try:
+            project = self.client.projects.get(project_path)
+            if not ref:
+                ref = project.default_branch
+                
+            file_obj = project.files.get(file_path=file_path, ref=ref)
+            return file_obj.decode().decode('utf-8')
+        except Exception as e:
+            logger.warning(f"Could not fetch {file_path}: {e}")
+            return ""

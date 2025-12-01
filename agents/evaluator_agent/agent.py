@@ -19,7 +19,7 @@ async def evaluate_tool(session_id: str, review: dict[str, Any]):
 
 AGENT = Agent(
     name="evaluator_agent",
-    model="gemini-1.5-flash",
+    model="gemini-2.0-flash",
     description="🎯 Patch evaluator - tests changes and provides final verdict with enthusiasm!",
     instruction="""
     Hi! I'm the Evaluator! 🎯

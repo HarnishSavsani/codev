@@ -46,18 +46,98 @@ async def index_full_repo_tool(repo_url: str, overwrite: bool = False) -> dict[s
         if deleted:
             await emit_event({"event": "index_deleted", "repo": repo_url})
     
-    # For now, return a placeholder
-    # In production, this would:
-    # 1. Clone/fetch the repo via GitLab API
-    # 2. Walk all files
-    # 3. Filter with .aiignore
-    # 4. Create embeddings
-    # 5. Store in Qdrant + Neo4j
+    # Parse repo URL to get project path
+    project_path = gitlab_tool.parse_repo_url(repo_url)
     
+    if not project_path:
+        # Try MR URL parser as fallback if user provided MR URL for indexing (unlikely but possible)
+        parsed = gitlab_tool.parse_mr_url(repo_url)
+        if parsed:
+            project_path = parsed["project_path"]
+    
+    if not project_path:
+        return {
+            "success": False,
+            "message": "❌ Invalid GitLab URL. Could not extract project path."
+        }
+
+    await emit_event({"event": "indexing_started", "repo": repo_url, "message": "🔍 Fetching file list..."})
+
+    # 1. List all files
+    all_files = gitlab_tool.list_repo_files(project_path)
+    if not all_files:
+        return {
+            "success": False,
+            "message": "❌ Failed to list files or repo is empty."
+        }
+
+    # 2. Fetch .aiignore if exists
+    ignore_patterns = []
+    if ".aiignore" in all_files:
+        content = gitlab_tool.get_file_content(project_path, ".aiignore")
+        if content:
+            ignore_patterns = [line.strip() for line in content.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+    # 3. Filter and Index
+    indexed_count = 0
+    total_files = len(all_files)
+    
+    from utils.aiignore import is_ignored_by_lines
+    from utils.code_parser import CodeParser
+    
+    parser = CodeParser()
+
+    for i, f in enumerate(all_files):
+        # Skip ignored files
+        if is_ignored_by_lines(f, ignore_patterns):
+            continue
+            
+        # Skip non-text files (heuristic)
+        if f.endswith(('.png', '.jpg', '.jpeg', '.gif', '.ico', '.pdf', '.zip', '.tar', '.gz', '.pyc', '.class')):
+            continue
+
+        # Fetch content
+        content = gitlab_tool.get_file_content(project_path, f)
+        if not content:
+            continue
+            
+        # Parse code for relationships
+        parsed_data = parser.parse_file(content, f)
+
+        # Create embedding
+        try:
+            vec = EMBED.encode(content).tolist()
+            
+            # Store in Qdrant
+            qdrant.upsert(repo_url, f, vec)
+            
+            # Store in Neo4j with relationships
+            neo4j.upsert_file(
+                repo_url, 
+                f, 
+                meta={"indexed": True},
+                imports=parsed_data["imports"],
+                classes=parsed_data["classes"],
+                functions=parsed_data["functions"]
+            )
+            
+            indexed_count += 1
+            
+            # Emit progress every 10 files
+            if indexed_count % 10 == 0:
+                await emit_event({"event": "indexing_progress", "indexed": indexed_count, "total": total_files})
+                
+        except Exception as e:
+            print(f"Failed to index {f}: {e}")
+            continue
+
+    await emit_event({"event": "indexing_complete", "repo": repo_url, "count": indexed_count})
+
     return {
         "success": True,
-        "message": "🚧 Full repo indexing not yet implemented. Use MR-based indexing for now.",
-        "repo_url": repo_url
+        "message": f"✅ Successfully indexed {indexed_count} files from {repo_url}",
+        "repo_url": repo_url,
+        "stats": {"indexed_files": indexed_count, "total_scanned": total_files}
     }
 
 async def delete_repo_index_tool(repo_url: str) -> dict[str, Any]:
@@ -94,31 +174,29 @@ async def index_files_tool(session_id: str, repo_url: str, changed_files: list[s
 
 AGENT = Agent(
     name="indexer_agent",
-    model="gemini-1.5-flash",
-    description="📚 Indexing agent - stores code in vector DB and knowledge graph",
+    model="gemini-2.0-flash",
+    description="Indexing agent - stores code in vector DB and knowledge graph",
     instruction="""
-    Hey! I'm the Indexer! 📚
+    I am the Indexer. I handle repository indexing and knowledge base management.
     
-    I handle TWO types of indexing:
+    **Capabilities:**
     
-    1️⃣ **Full Repo Indexing** (via `index_full_repo_tool`)
-       - Index entire repository
-       - Build complete knowledge base
-       - Enable semantic search
+    1. **Full Repo Indexing** (`index_full_repo_tool`):
+       - Indexes the entire repository.
+       - Builds the knowledge base for semantic search.
     
-    2️⃣ **MR File Indexing** (via `index_files_tool`)
-       - Index only changed files in a merge request
-       - Quick, targeted indexing for review
+    2. **MR File Indexing** (`index_files_tool`):
+       - Indexes only changed files in a merge request.
     
-    **Other Tools:**
-    - `check_repo_indexed_tool` - Check indexing status
-    - `delete_repo_index_tool` - Delete repository index
+    **Tools:**
+    - `check_repo_indexed_tool`: Check status.
+    - `delete_repo_index_tool`: Delete index.
     
-    I store data in:
-    - 🔍 Qdrant for vector embeddings (semantic search)
-    - 🕸️ Neo4j for code relationships (knowledge graph)
+    **Storage:**
+    - Qdrant: Vector embeddings.
+    - Neo4j: Knowledge graph.
     
-    Always check if repo is indexed before re-indexing to avoid duplicates! ✨
+    **Protocol:** Always check if a repo is indexed before re-indexing to prevent duplicates.
     """,
     tools=[
         check_repo_indexed_tool,

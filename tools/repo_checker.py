@@ -17,24 +17,22 @@ class RepoChecker:
             return False
         
         try:
-            # Search for any points with this repo URL
+            # Scroll through all points and check payloads
+            # This is less efficient but works without requiring keyword index
             results = self.qdrant.client.scroll(
                 collection_name="code_chunks",
-                scroll_filter={
-                    "must": [
-                        {
-                            "key": "repo",
-                            "match": {
-                                "value": repo_url
-                            }
-                        }
-                    ]
-                },
-                limit=1
+                limit=100,
+                with_payload=True
             )
             
             points, _ = results
-            return len(points) > 0
+            
+            # Check if any point has matching repo URL
+            for point in points:
+                if point.payload and point.payload.get("repo") == repo_url:
+                    return True
+            
+            return False
             
         except Exception as e:
             logger.error(f"Error checking repo index: {e}")
@@ -46,36 +44,30 @@ class RepoChecker:
             return None
         
         try:
-            # Count points for this repo
+            # Scroll through all points and filter by repo
             results = self.qdrant.client.scroll(
                 collection_name="code_chunks",
-                scroll_filter={
-                    "must": [
-                        {
-                            "key": "repo",
-                            "match": {
-                                "value": repo_url
-                            }
-                        }
-                    ]
-                },
-                limit=1000
+                limit=1000,
+                with_payload=True
             )
             
             points, _ = results
             
-            if not points:
+            # Filter for this repo
+            repo_points = [p for p in points if p.payload and p.payload.get("repo") == repo_url]
+            
+            if not repo_points:
                 return None
             
             # Extract unique file paths
             files = set()
-            for point in points:
+            for point in repo_points:
                 if point.payload and "path" in point.payload:
                     files.add(point.payload["path"])
             
             return {
                 "repo_url": repo_url,
-                "total_chunks": len(points),
+                "total_chunks": len(repo_points),
                 "unique_files": len(files),
                 "indexed": True
             }

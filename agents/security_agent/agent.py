@@ -15,7 +15,7 @@ async def security_check_tool(session_id: str, changed_files: list[str], file_co
 
 AGENT = Agent(
     name="security_agent",
-    model="gemini-1.5-flash",
+    model="gemini-2.0-flash",
     description="Secret detection and security heuristics.",
     instruction="Run security checks using security_check_tool.",
     tools=[security_check_tool]
