@@ -8,7 +8,7 @@ async def get_session_tool(session_id: str):
 
 AGENT = Agent(
     name="admin_agent",
-    model="gemini-2.0-flash",
+    model="gemini-1.5-flash",
     description="Admin agent to fetch session state and metadata for debugging.",
     instruction="Use get_session_tool to inspect state.",
     tools=[get_session_tool]

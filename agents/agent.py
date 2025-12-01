@@ -5,6 +5,7 @@ import logging
 
 # import modules to register their Agent objects on import
 import agents.root_agent.agent as root_mod
+import agents.gitlab_agent.agent as gitlab_mod
 import agents.pipeline_agents.agent as pipeline_mod
 import agents.indexer_agent.agent as index_mod
 import agents.static_agent.agent as static_mod
@@ -20,8 +21,9 @@ logging.basicConfig(level=logging.INFO)
 root_agent = root_mod.AGENT
 
 # Configure sub-agents hierarchy
-# root_agent needs to know about pipeline, semantic, evaluator, admin
+# root_agent needs to know about gitlab, pipeline, semantic, evaluator, admin
 root_agent.sub_agents = [
+    gitlab_mod.AGENT,
     pipeline_mod.pipeline_agent,
     semantic_mod.AGENT,
     evaluator_mod.AGENT,
